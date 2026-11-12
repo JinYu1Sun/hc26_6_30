@@ -33,7 +33,7 @@ PurePursuit::PurePursuit(const ros::NodeHandle &nh) : nh_(nh)
 	sub_avoid_state_ = nh_.subscribe("/lawn_mower/avoid_state", 1, &PurePursuit::avoidstateCallback, this);
 	sub_outboundary_ = nh_.subscribe("/lawn_mower/out_of_bounds", 1, &PurePursuit::OutBoundaryCallBack, this);
 	sub_signal_ = nh_.subscribe("/signal", 1, &PurePursuit::signalCallback, this);
-	sub_PC_or_Remote_ = nh_.subscribe("/PC_or_Remote", 1, &PurePursuit::PC_or_RemoteCallback, this);
+	sub_PC_or_Remote_ = nh_.subscribe("/vehicle/pc_or_remote", 1, &PurePursuit::PC_or_RemoteCallback, this);
 	pub_command_ = nh_.advertise<mower_msgs::VehicleCmd>("/vehicle/cmd", 1);
 	pub_should_drop_waypoint_ = nh_.advertise<std_msgs::Bool>("/should_drop_waypoint", 1);
 	turn_completed_srv_ = nh_.advertiseService("/turn_completed", &PurePursuit::turnCompletedCallback, this);

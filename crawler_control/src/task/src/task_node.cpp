@@ -76,6 +76,8 @@ bool lowpower_flag = false; // 低电量 现定义-30%
 bool appsignal_flag = false; // 默认  /signal == pause | stop  1; continue  0;
 bool init_finish = false;
 bool lio_static_initialized_flag = false;
+bool old_lio_static_initialized_flag = false;
+bool static_initialized_flag = false; // LIO 静态初始化状态
 void stopCar()
 {
     mower_msgs::VehicleCmd cmd_msg;
@@ -184,6 +186,7 @@ void SingalCallBack(const std_msgs::String &singal_msgs)
     {
         if (init_requested)
         {   
+            static_initialized_flag = false;
             init_confirmed = true;
             init_mode = true;
             init_start_time = ros::Time::now();
@@ -193,7 +196,6 @@ void SingalCallBack(const std_msgs::String &singal_msgs)
             init_stop_start = ros::Time(0);
             init_straight_phase = true;      // 停车结束后直行5秒
             init_straight_start = ros::Time(0);
-            lio_static_initialized_flag = false; // 进入初始化模式时，假设 LIO 已初始化
             ROS_INFO("Initialization confirmed - starting Figure8 pattern");
         }else
         {
@@ -374,10 +376,14 @@ void MowerDynamicFlagCallBack(const std_msgs::Bool &mower_dynamicflag_msgs)
 
 void liostaticinitializedCallBack(const std_msgs::Bool &lio_static_initialized_msgs)
 {
-   lio_static_initialized_flag = lio_static_initialized_msgs.data;
-//    if(lio_static_initialized_flag) {
-//        has_position = false;
-//    }
+   
+    lio_static_initialized_flag = lio_static_initialized_msgs.data;
+    if (old_lio_static_initialized_flag&&!lio_static_initialized_flag)
+    {
+        static_initialized_flag=true;
+        ROS_WARN("LIO static initialization lost!");
+    }
+    old_lio_static_initialized_flag = lio_static_initialized_flag;
 }
 int main(int argc, char **argv)
 {
@@ -408,7 +414,7 @@ int main(int argc, char **argv)
     {
         ros::spinOnce();
         
-        ROS_INFO("init_mode=%d, has_position=%d, init_finish=%d,lio_static_initialized_flag=%d", init_mode, has_position, init_finish, lio_static_initialized_flag);
+        ROS_INFO("init_mode=%d, has_position=%d, init_finish=%d,lio_static_initialized_flag=%d,static_initialized_flag=%d", init_mode, has_position, init_finish, lio_static_initialized_flag, static_initialized_flag);
 
         if (init_finish && has_position_count >=5)
         {
@@ -416,11 +422,12 @@ int main(int argc, char **argv)
             std_msgs::Bool init_request_msg;
             init_request_msg.data = false;
             init_request_cleared = false;
+            static_initialized_flag = false;
             pub_init_request.publish(init_request_msg);
         }
         
         // 如果在初始化模式，执行"8"字形控制
-        if (init_mode&&lio_static_initialized_flag)
+        if (init_mode&&static_initialized_flag&&lio_static_initialized_flag)
         {
             has_position_count = 0;
             // 初始化动作顺序：先停车5秒 -> 直行5秒 -> "8"字形

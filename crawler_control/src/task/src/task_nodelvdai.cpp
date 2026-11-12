@@ -57,6 +57,8 @@ bool rollover_flag = false;
 bool lowpower_flag = false;
 bool appsignal_flag = false;
 bool init_request_cleared = false; 
+bool old_lio_static_initialized_flag = false;
+bool static_initialized_flag = false; // LIO 静态初始化状态
 
 pid_t pid_controller_pid = -1;
 int has_position_count = 0;
@@ -99,7 +101,7 @@ void stopCar()
     cmd_msg.ad_control_enable = 1;
     cmd_msg.gear_model = 0; // P档停车
     cmd_msg.mover_bool = 0;
-    cmd_msg.mower_height = 11;
+    cmd_msg.mower_height = 0;
     cmd_msg.header.stamp = ros::Time::now();
     pub_vehicle_cmd.publish(cmd_msg);
 }
@@ -112,7 +114,7 @@ void goStraight()
     cmd_msg.ad_control_enable = 1;
     cmd_msg.gear_model = 3;
     cmd_msg.mover_bool = 0;
-    cmd_msg.mower_height = 11;
+    cmd_msg.mower_height = 0;
     cmd_msg.header.stamp = ros::Time::now();
     pub_vehicle_cmd.publish(cmd_msg);
 }
@@ -126,7 +128,7 @@ void squareTurnLeftInPlace()
     cmd_msg.ad_control_enable = 1;
     cmd_msg.gear_model = 3;
     cmd_msg.mover_bool = 0;
-    cmd_msg.mower_height = 11;
+    cmd_msg.mower_height = 0;
     cmd_msg.header.stamp = ros::Time::now();
     pub_vehicle_cmd.publish(cmd_msg);
     ROS_INFO("Turn in place: drive_value=%d, turn_value=%d",
@@ -198,10 +200,10 @@ void SingalCallBack(const std_msgs::String &singal_msgs)
     {
         if (init_requested)
         {
+            static_initialized_flag = false;
             init_confirmed = true;
             init_mode = true;
             init_finish = false;
-            lio_static_initialized_flag = false;
             resetInitState();
             init_state = InitState::STOP;
             init_phase_start = ros::Time(0);
@@ -385,6 +387,12 @@ void MowerDynamicFlagCallBack(const std_msgs::Bool &mower_dynamicflag_msgs)
 void liostaticinitializedCallBack(const std_msgs::Bool &lio_static_initialized_msgs)
 {
     lio_static_initialized_flag = lio_static_initialized_msgs.data;
+    if (old_lio_static_initialized_flag&&!lio_static_initialized_flag)
+    {
+        static_initialized_flag=true;
+        ROS_WARN("LIO static initialization lost!");
+    }
+    old_lio_static_initialized_flag = lio_static_initialized_flag;
 }
 
 // ================== 初始化模式控制 ==================
@@ -562,9 +570,9 @@ int main(int argc, char **argv)
     {
         ros::spinOnce();
 
-        ROS_INFO("init_mode=%d, has_position=%d, init_finish=%d, lio_static_initialized_flag=%d, init_state=%d, straight_turn_cycle=%d",
+        ROS_INFO("init_mode=%d, has_position=%d, init_finish=%d, lio_static_initialized_flag=%d, init_state=%d, straight_turn_cycle=%d,static_initialized_flag=%d",
                  init_mode, has_position, init_finish, lio_static_initialized_flag,
-                 static_cast<int>(init_state), square_lap_count);
+                 static_cast<int>(init_state), square_lap_count, static_initialized_flag);
 
         if (init_finish && has_position_count >=5)
         {
@@ -572,11 +580,12 @@ int main(int argc, char **argv)
             std_msgs::Bool init_request_msg;
             init_request_msg.data = false;
             init_request_cleared = false;
+            static_initialized_flag = false;
             pub_init_request.publish(init_request_msg);
              
         }
 
-        if (init_mode && lio_static_initialized_flag)
+        if (init_mode && static_initialized_flag && lio_static_initialized_flag)
         {
             has_position_count = 0;
             runInitMode();
