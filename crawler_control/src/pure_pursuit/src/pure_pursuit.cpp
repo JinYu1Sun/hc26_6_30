@@ -170,7 +170,7 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 	}
 }
 
-void PurePursuit::PC_or_RemoteCallback(const std_msgs::UInt8ConstPtr &PC_or_Remote_msg)
+void PurePursuit::PC_or_RemoteCallback(const std_msgs::UInt16ConstPtr &PC_or_Remote_msg)
 {
 	if (PC_or_Remote_msg->data == 0)
 	{
@@ -521,7 +521,7 @@ void PurePursuit::state_machine_run()
 
 			// pp算法计算和速度
 			twist_cmd = calculate_PurePursuit(v_expect, lookahead_waypoint_);
-			if (lookahead_waypoint_.global_x== last_lookahead_waypoint_.global_x &&lookahead_waypoint_.global_y== last_lookahead_waypoint_.global_y&&hypot(last_car_position_.position_x-car_position_.position_x,last_car_position_.position_y-car_position_.position_y)<0.01&&abs(last_lookahead_waypoint_.local_yaw-lookahead_waypoint_.local_yaw)<0.01)
+			if (lookahead_waypoint_.global_x== last_lookahead_waypoint_.global_x &&lookahead_waypoint_.global_y== last_lookahead_waypoint_.global_y&&hypot(last_car_position_.position_x-car_position_.position_x,last_car_position_.position_y-car_position_.position_y)<0.07&&abs(last_lookahead_waypoint_.local_yaw-lookahead_waypoint_.local_yaw)<0.01)
 			{	
 				follow_count_++;
 				ROS_WARN("小车可能卡住了, follow_count_ = %d", follow_count_);

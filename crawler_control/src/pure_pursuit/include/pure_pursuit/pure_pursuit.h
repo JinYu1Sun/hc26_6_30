@@ -115,7 +115,7 @@ private:
 	void avoidstateCallback(const std_msgs::UInt8ConstPtr &avoid_msg);
 	void OutBoundaryCallBack(const std_msgs::BoolConstPtr &outboundary_msg);
 	void signalCallback(const std_msgs::StringConstPtr &signal_msg);
-	void PC_or_RemoteCallback(const std_msgs::UInt8ConstPtr &PC_or_Remote_msg);
+	void PC_or_RemoteCallback(const std_msgs::UInt16ConstPtr &PC_or_Remote_msg);
 	bool turnCompletedCallback(pure_pursuit::TurnCompleted::Request &req, pure_pursuit::TurnCompleted::Response &res);
 
 	int findNearestPoint(const std::vector<waypoint> &local_waypoints);   // 找最近点索引
