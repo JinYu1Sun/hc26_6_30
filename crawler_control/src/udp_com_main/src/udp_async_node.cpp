@@ -19,8 +19,8 @@
 #include <mower_msgs/VehicleStatus.h>
 #include <std_msgs/UInt8MultiArray.h>
 #include <std_msgs/Int16.h>
-#include <std_msgs/UInt8.h>
 #include <std_msgs/UInt16.h>
+#include <std_msgs/UInt8.h>
 #include <std_msgs/String.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -59,6 +59,7 @@ private:
     ros::Publisher height_pub_;
     ros::Publisher PC_or_Remote_pub_;
     ros::Publisher fzt_err_pub_;
+    ros::Publisher gcj_full_pub_;
     ros::Timer height_echo_timer_;
 
     int udp_socket_;
@@ -108,6 +109,7 @@ public:
         // 创建PC或Remote标志发布者（std_msgs/UInt16）
         PC_or_Remote_pub_ = nh_.advertise<std_msgs::UInt16>("/vehicle/pc_or_remote", 10);
         fzt_err_pub_ = nh_.advertise<std_msgs::UInt8>("/vehicle/fzt_err", 10);
+        gcj_full_pub_ = nh_.advertise<std_msgs::UInt8>("/vehicle/gcj_full", 10);
 
         // 启动接收线程
         running_ = true;
@@ -377,6 +379,15 @@ private:
                 PC_or_Remote_pub_.publish(PC_or_Remote_msg);
                 break;
             }
+            case 0x07:
+            { // ===== 割草机状态帧 =====
+                std_msgs::UInt8 gcj_full_msg;
+
+                gcj_full_msg.data = pkt.data[3];
+
+                gcj_full_pub_.publish(gcj_full_msg);
+                break;
+            }
             case 0x08:
             {
                 std_msgs::UInt8 fzt_err_msg;
@@ -472,7 +483,7 @@ private:
         else
         {
             chosen = prev;
-            ROS_WARN("height_msg.txt last line incomplete, use previous value");
+            //ROS_WARN("height_msg.txt last line incomplete, use previous value");
         }
         if (chosen.empty())
         {
@@ -490,10 +501,10 @@ private:
                          static_cast<uint8_t>(height & 0xFF)};
         ssize_t sent = sendto(udp_socket_, tx, sizeof(tx), 0,
                               (struct sockaddr *)&remote_addr_, sizeof(remote_addr_));
-        if (sent < 0)
-        {
-            ROS_WARN("height echo send failed: %s", strerror(errno));
-        }
+        // if (sent < 0)
+        // {
+             //ROS_WARN("height echo send failed: %s", strerror(errno));
+        // }
     }
 
     std::vector<uint8_t> createUdpPacket(int mover_bool, int drive_value, int turn_value, int mower_height, int ad_control_enable)

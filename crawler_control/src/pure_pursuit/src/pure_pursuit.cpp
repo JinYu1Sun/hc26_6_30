@@ -7,17 +7,22 @@ static uint forward_count_plus = 0;
 
 PurePursuit::PurePursuit(const ros::NodeHandle &nh) : nh_(nh)
 {
-	running_state_.store(RunStateValue::Follow);
+	running_state_.store(RunStateValue::Stop);
 	low_speed_flag_.store(false);
 	stop_car_.store(false);
 	should_drop_waypoint_published_ = false;
 	avoid_state_ = 0;
 	follow_count_ =0;
 	outboundary_flag_=0;
+	gcj_full_ = 0;
+	cuting_start_ = 1;
+	stop_count = 0;
 	last_local_path_.point_num = 0;
 	turn_count_ = 0;
 	mover_bool_cfg_ = 0;
 	mower_height_cfg_ = 0;
+	escape_flag_.store(false);
+	deck_height_fb_ = -1;
 
 	nh.param<float>("pure_pursuit/v_min", v_min_, 0.2f);
 	nh.param<float>("pure_pursuit/w_max", w_max_, 0.15f);
@@ -34,11 +39,15 @@ PurePursuit::PurePursuit(const ros::NodeHandle &nh) : nh_(nh)
 	sub_outboundary_ = nh_.subscribe("/lawn_mower/out_of_bounds", 1, &PurePursuit::OutBoundaryCallBack, this);
 	sub_signal_ = nh_.subscribe("/signal", 1, &PurePursuit::signalCallback, this);
 	sub_PC_or_Remote_ = nh_.subscribe("/vehicle/pc_or_remote", 1, &PurePursuit::PC_or_RemoteCallback, this);
+	sub_gcj_full_ = nh_.subscribe("/vehicle/gcj_full", 1, &PurePursuit::gcj_fullCallback, this);
+	sub_height_fb_ = nh_.subscribe("/vehicle/mower_height_to_app", 1, &PurePursuit::heightFbCallback, this);
+	vehicle_cmd_sub_ = nh_.subscribe<mower_msgs::VehicleCmd>("/vehicle/cmd", 10, &PurePursuit::vehicleCmdCallback, this);
+
 	pub_command_ = nh_.advertise<mower_msgs::VehicleCmd>("/vehicle/cmd", 1);
 	pub_should_drop_waypoint_ = nh_.advertise<std_msgs::Bool>("/should_drop_waypoint", 1);
 	turn_completed_srv_ = nh_.advertiseService("/turn_completed", &PurePursuit::turnCompletedCallback, this);
 
-	ROS_INFO("Pure Pursuit node started");
+	//ROS_INFO("Pure Pursuit node started");
 
 	state_machine_run();
 }
@@ -94,11 +103,11 @@ void PurePursuit::localPathCallback(const util::LocalPathConstPtr &msg_planning_
 	if (last_local_path_ != *msg_planning_result)
 	{
 		last_local_path_ = *msg_planning_result;
-		ROS_INFO("五维路径更新");
+		//ROS_INFO("五维路径更新");
 	}
 	else
 	{
-		ROS_INFO("五维路径未更新");
+		//ROS_INFO("五维路径未更新");
 	}
 }
 
@@ -107,7 +116,7 @@ void PurePursuit::stopSignalCallback(const std_msgs::BoolConstPtr &msg_stop_sign
 	if (msg_stop_signal->data)
 	{
 		stop_car_.store(true);
-		ROS_INFO("收到停车信号");
+		//ROS_INFO("收到停车信号");
 	}
 	else
 	{
@@ -133,7 +142,7 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 		int height = std::stoi(msg_signal->data);
 		if (height >= 2 && height <= 11) {
 			mower_height_cfg_ = height;
-			ROS_INFO("mower_height = %d",mower_height_cfg_);
+			//ROS_INFO("mower_height = %d",mower_height_cfg_);
 		}
 	} catch (const std::exception &) {
 		// 非数字指令（open/close/stop 等），跳过高度设置
@@ -141,11 +150,11 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 
 	if (msg_signal->data == "open") {
 		mover_bool_cfg_ = 1;
-		ROS_INFO("mover_bool_cfg = 1");
+		//ROS_INFO("mover_bool_cfg = 1");
 	}
 	if (msg_signal->data == "close") {
 		mover_bool_cfg_ = 0;
-		ROS_INFO("mover_bool_cfg = 0");
+		//ROS_INFO("mover_bool_cfg = 0");
 	}
 	if (msg_signal->data == "stop" || msg_signal->data == "mowing_finished" || msg_signal->data == "reset")
 	{
@@ -165,8 +174,9 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 		follow_count_ = 0;
 		mover_bool_cfg_ = 0;
 		mower_height_cfg_ = 0;
+		escape_flag_.store(false);
 		turn_completed_points_.clear();
-		ROS_INFO("Pure Pursuit node reset, msg is %s", msg_signal->data.c_str());
+		//ROS_INFO("Pure Pursuit node reset, msg is %s", msg_signal->data.c_str());
 	}
 }
 
@@ -175,15 +185,38 @@ void PurePursuit::PC_or_RemoteCallback(const std_msgs::UInt16ConstPtr &PC_or_Rem
 	if (PC_or_Remote_msg->data == 0)
 	{
 		PC_or_Remote_= 0;
-		ROS_INFO("Pure Pursuit node: PC control");
+		//ROS_INFO("Pure Pursuit node: PC control");
 	}else if (PC_or_Remote_msg->data == 1)
 	{
 		PC_or_Remote_= 1;
-		ROS_INFO("Pure Pursuit node: Remote control");
+		//ROS_INFO("Pure Pursuit node: Remote control");
 	}else if (PC_or_Remote_msg->data == 2)
 	{
 		PC_or_Remote_= 2;
-		ROS_INFO("Pure Pursuit node: Auto control");
+		//ROS_INFO("Pure Pursuit node: Auto control");
+	}
+}
+
+
+void PurePursuit::gcj_fullCallback(const std_msgs::UInt8ConstPtr &gcj_full_msg)
+{
+	if (gcj_full_msg->data == 0)
+	{
+		gcj_full_= 0;
+	}else if (gcj_full_msg->data == 1)
+	{
+		gcj_full_= 1;
+	}
+}
+
+void PurePursuit::vehicleCmdCallback(const mower_msgs::VehicleCmd::ConstPtr &msg)
+{
+	if (msg->mover_bool == 1)
+	{
+		cuting_start_= 1;
+	}else
+	{
+		cuting_start_= 0;
 	}
 }
 
@@ -198,8 +231,8 @@ bool PurePursuit::turnCompletedCallback(pure_pursuit::TurnCompleted::Request &re
 
 	if (it != turn_completed_points_.end())
 	{
-		ROS_INFO("point: (%f, %f)转弯完成, gear = %d，反馈成功",
-				req.x, req.y, it->gear);
+		//ROS_INFO("point: (%f, %f)转弯完成, gear = %d，反馈成功",
+				// req.x, req.y, it->gear);
 		res.turn_finish = true;
 		return true;
 	}
@@ -223,8 +256,8 @@ int PurePursuit::findNearestPoint(const std::vector<waypoint> &local_waypoints)
 			nearest_waypoint_index = i;
 		}
 	}
-	if (nearest_waypoint_index != -1)
-		ROS_INFO("离车辆最近的点索引: %d, 距离: %.3f m", nearest_waypoint_index, min_distance);
+	// if (nearest_waypoint_index != -1)
+		//ROS_INFO("离车辆最近的点索引: %d, 距离: %.3f m", nearest_waypoint_index, min_distance);
 	return nearest_waypoint_index;
 }
 
@@ -257,7 +290,7 @@ Twist PurePursuit::calculate_PurePursuit(const float &v_expect, const waypoint &
 	float linear_vel = v_expect;
 	// 前瞄距离的平方
 	float ld2 = lookahead_point.local_x * lookahead_point.local_x + lookahead_point.local_y * lookahead_point.local_y;
-	ROS_WARN("local_x: %.4f m, local_y: %.4f m", lookahead_point.local_x, lookahead_point.local_y);
+	// //ROS_WARN("local_x: %.4f m, local_y: %.4f m", lookahead_point.local_x, lookahead_point.local_y);
 	// 防止除零
 	if (ld2 < 1e-4)
 	{
@@ -268,7 +301,7 @@ Twist PurePursuit::calculate_PurePursuit(const float &v_expect, const waypoint &
 	// 如果接近预瞄点则减速
 	if (ld2 < 0.25 * 0.25)
 		linear_vel = std::min(linear_vel, 0.1f);
-
+	ld2 = (ld2 >= 0.5) ? ld2 : 0.5; // 防止除零
 	// Pure Pursuit 曲率
 	float curvature = 2.0 * lookahead_point.local_y / ld2;
 	if (fabs(curvature) < 1e-4)
@@ -279,7 +312,7 @@ Twist PurePursuit::calculate_PurePursuit(const float &v_expect, const waypoint &
 	}
 
 	const float radius = std::fabs(1.0 / curvature);
-	ROS_INFO("曲率: %.4f, 转弯半径：%.4f m", curvature, radius);
+	//ROS_INFO("曲率: %.4f, 转弯半径：%.4f m", curvature, radius);
 	if (radius < regulated_min_radius_)
 		cmd.linear = linear_vel * (radius / regulated_min_radius_);
 	else
@@ -296,6 +329,45 @@ Twist PurePursuit::calculate_PurePursuit(const float &v_expect, const waypoint &
 	  cmd.angular = std::copysign(fabs(cmd.angular) + 0.05, cmd.angular);
 
 	return cmd;
+}
+
+// 割盘高度反馈（udp_com_main 以 0.5s 周期发布，2~11，11 为最高）
+void PurePursuit::heightFbCallback(const std_msgs::UInt16ConstPtr &msg)
+{
+	std::lock_guard<std::mutex> lock(height_fb_mutex_);
+	deck_height_fb_ = static_cast<int>(msg->data);
+}
+
+// 脱困前置：刀盘升到最高并等待反馈到位（超时兜底，避免反馈丢失时卡死）
+void PurePursuit::waitDeckAtTop(ros::Rate &loop_rate)
+{
+	escape_flag_.store(true); // publishCommand 改发最高位 11
+	const double kLiftTimeout = 8.0; // 升盘超时时间（秒）
+	const ros::Time start_time = ros::Time::now();
+	Twist stop_cmd;
+	stop_cmd.linear = 0.0;
+	stop_cmd.angular = 0.0;
+	while (ros::ok())
+	{
+		ros::spinOnce(); // 收高度反馈回调
+		publishCommand(stop_cmd); // 持续发零速 + 高度 11
+		int fb = -1;
+		{
+			std::lock_guard<std::mutex> lock(height_fb_mutex_);
+			fb = deck_height_fb_;
+		}
+		if (fb >= 11)
+		{
+			//ROS_INFO("刀盘已升到最高，开始脱困动作");
+			break;
+		}
+		if ((ros::Time::now() - start_time).toSec() > kLiftTimeout)
+		{
+			//ROS_WARN("等待刀盘升最高超时，直接开始脱困动作");
+			break;
+		}
+		loop_rate.sleep();
+	}
 }
 
 void PurePursuit::publishCommand(const Twist &cmd)
@@ -315,22 +387,22 @@ void PurePursuit::publishCommand(const Twist &cmd)
 	{
 		std::lock_guard<std::mutex> lock(mover_mutex_);
 		cmd_msg.mover_bool = mover_bool_cfg_;
-		cmd_msg.mower_height = mower_height_cfg_;
+		cmd_msg.mower_height = escape_flag_.load() ? 11 : mower_height_cfg_; // 脱困期间强制最高位
 	}
 	if (stop_car_.load())
 	{
 		cmd_msg.gear_model = cmd_msg.p_Gear;
 	}
 	pub_command_.publish(cmd_msg);
-	ROS_INFO("当前线速度: %.4f m/s, 当前角速度: %.4f rad/s",
-		static_cast<double>(cmd_msg.drive_value) * 0.0001,
-		static_cast<double>(cmd_msg.turn_value) * 0.0001);
+	//ROS_INFO("当前线速度: %.4f m/s, 当前角速度: %.4f rad/s",
+		// static_cast<double>(cmd_msg.drive_value) * 0.0001,
+		// static_cast<double>(cmd_msg.turn_value) * 0.0001);
 }
 
 // 计算原地旋转的速度
 float PurePursuit::calculate_rotate_vel(const float &yaw)
 {
-	ROS_INFO("角度差：%.3f", yaw);
+	//ROS_INFO("角度差：%.3f", yaw);
 	float cur_yaw = yaw;
 	// 如果角度差在180度附近就取180度，防止正负左右横跳
 	if (fabs(fabs(yaw) - M_PI) < 5.0 * M_PI / 180.0)
@@ -358,7 +430,7 @@ void PurePursuit::state_machine_run()
 		low_speed_flag_.store(false);
 		if (ros::Time::now() - last_pos_time_ > ros::Duration(1.0))
 		{
-			ROS_WARN("车辆位置信息丢失");
+			//ROS_WARN("车辆位置信息丢失");
 			running_state_.store(RunStateValue::Stop);
 			goto STATEMACHINE;
 		}
@@ -368,19 +440,19 @@ void PurePursuit::state_machine_run()
 			std::lock_guard<std::mutex> lock2(outboundary_mutex_);
 			if (avoid_state_ == 4)
 			{
-				ROS_WARN("紧急预警，需倒车");
+				//ROS_WARN("紧急预警，需倒车");
 				running_state_.store(RunStateValue::Reverse);
 				goto STATEMACHINE;
 			}
 			if (avoid_state_ == 3 || PC_or_Remote_ == 1 || PC_or_Remote_ == 2 )
 			{
-				ROS_WARN("紧急预警，需停车");
+				//ROS_WARN("紧急预警，需停车");
 				running_state_.store(RunStateValue::Stop);
 				goto STATEMACHINE;
 			}
 			if (avoid_state_ == 2||outboundary_flag_==1)
 			{
-				ROS_WARN("有较远障碍物，普通预警，需低速");
+				//ROS_WARN("有较远障碍物，普通预警，需低速");
 				low_speed_flag_.store(true);
 			}
 
@@ -388,7 +460,7 @@ void PurePursuit::state_machine_run()
 		
 		if (ros::Time::now() - last_local_path_time_ > ros::Duration(3.0))
 		{
-			ROS_WARN("五维路径信息丢失");
+			//ROS_WARN("五维路径信息丢失");
 			running_state_.store(RunStateValue::Stop);
 			goto STATEMACHINE;
 		}
@@ -405,25 +477,25 @@ void PurePursuit::state_machine_run()
 
 		if (running_state_.load() == RunStateValue::Turn)
 		{
-			ROS_INFO("小车正在转弯，等待转弯完成");
+			//ROS_INFO("小车正在转弯，等待转弯完成");
 			// 更新预瞄点角度
 			bool renew_lookahead_yaw = false;
 			for (uint i = 0; i < local_waypoints.size(); i++)
 			{
-				ROS_INFO("路径点： x = %.3f, y = %.3f, gear = %d", local_waypoints[i].global_x, local_waypoints[i].global_y, local_waypoints[i].gear);
+				//ROS_INFO("路径点： x = %.3f, y = %.3f, gear = %d", local_waypoints[i].global_x, local_waypoints[i].global_y, local_waypoints[i].gear);
 				if (lookahead_waypoint_.global_x == local_waypoints[i].global_x && 
 					lookahead_waypoint_.global_y == local_waypoints[i].global_y && 
 					local_waypoints[i].gear == 2)
 				{
 					lookahead_waypoint_.local_yaw = local_waypoints[i].local_yaw;
 					renew_lookahead_yaw = true;
-					ROS_INFO("预瞄点角度已更新");
+					//ROS_INFO("预瞄点角度已更新");
 					break;
 				}
 			}
 			if (!renew_lookahead_yaw)
 			{
-				ROS_WARN("预瞄点角度未更新，可能预瞄点已转弯完成被删除");
+				//ROS_WARN("预瞄点角度未更新，可能预瞄点已转弯完成被删除");
 				running_state_.store(RunStateValue::Follow);			
 			}
 			else{
@@ -436,7 +508,7 @@ void PurePursuit::state_machine_run()
 		nearest_waypoint_index = findNearestPoint(local_waypoints);
 		if (nearest_waypoint_index == -1)
 		{
-			ROS_WARN("未找到离车辆最近的点");
+			//ROS_WARN("未找到离车辆最近的点");
 			running_state_.store(RunStateValue::Stop);
 			goto STATEMACHINE;
 		}
@@ -455,7 +527,7 @@ void PurePursuit::state_machine_run()
 				if (nearest_waypoint_index == local_waypoints.size() - 1)
 				{
 					
-					ROS_INFO("小车已到达路径终点，等待新路径......");
+					//ROS_INFO("小车已到达路径终点，等待新路径......");
 					if (path_finish_wait_start_.isZero())
 						path_finish_wait_start_ = ros::Time::now();
 					running_state_.store(RunStateValue::Stop);
@@ -466,8 +538,8 @@ void PurePursuit::state_machine_run()
 					std_msgs::Bool msg;
 					msg.data = false;
 					pub_should_drop_waypoint_.publish(msg);
-					ROS_INFO("point: (%f, %f)转弯完成, gear = %d, 跳过转弯点",
-						local_waypoints[nearest_waypoint_index].global_x, local_waypoints[nearest_waypoint_index].global_y, it->gear);
+					//ROS_INFO("point: (%f, %f)转弯完成, gear = %d, 跳过转弯点",
+						// local_waypoints[nearest_waypoint_index].global_x, local_waypoints[nearest_waypoint_index].global_y, it->gear);
 					nearest_waypoint_index++;
 				}
 			}
@@ -475,7 +547,7 @@ void PurePursuit::state_machine_run()
 		if (nearest_waypoint_index >= local_waypoints.size())
 		{
 			nearest_waypoint_index = local_waypoints.size() - 1;
-			ROS_INFO("小车已接近路径终点");
+			//ROS_INFO("小车已接近路径终点");
 		}
 
 		// 获取期望速度
@@ -486,8 +558,8 @@ void PurePursuit::state_machine_run()
 		
 		// 计算预瞄点
 		lookahead_waypoint_ = calculateLookaheadPoint(local_waypoints, nearest_waypoint_index, v_expect);
-		ROS_INFO("预瞄点: x = %f, y = %f, yaw = %f, gear = %d, speed = %f", 
-			lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear, lookahead_waypoint_.speed);
+		//ROS_INFO("预瞄点: x = %f, y = %f, yaw = %f, gear = %d, speed = %f", 
+			// lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear, lookahead_waypoint_.speed);
 
 		// 状态机
 	STATEMACHINE:
@@ -499,6 +571,14 @@ void PurePursuit::state_machine_run()
 			twist_cmd.linear = 0.0;
 			twist_cmd.angular = 0.0;
 			publishCommand(twist_cmd);
+			//ROS_INFO("gcj = %d,cut = %d",gcj_full_ ,cuting_start_);
+			if ((gcj_full_ == 0 && mover_bool_cfg_ == 1) || stop_count <=100)
+			{
+				stop_count = (stop_count >= 101)? 101: stop_count + 1;
+				//ROS_INFO("sudubugou");
+				running_state_.store(RunStateValue::Stop);
+				break;
+			}
 			running_state_.store(RunStateValue::Follow);
 			break;
 		case RunStateValue::Follow:
@@ -508,8 +588,8 @@ void PurePursuit::state_machine_run()
 			{
 				twist_cmd.linear = 0.0;
 				twist_cmd.angular = 0.0;
-				ROS_INFO("到达预瞄点, x = %f, y = %f, yaw = %f, gear = %d", 
-					lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear);
+				//ROS_INFO("到达预瞄点, x = %f, y = %f, yaw = %f, gear = %d", 
+					// lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear);
 				
 				if (lookahead_waypoint_.gear == 2)
 				{
@@ -524,19 +604,31 @@ void PurePursuit::state_machine_run()
 			if (lookahead_waypoint_.global_x== last_lookahead_waypoint_.global_x &&lookahead_waypoint_.global_y== last_lookahead_waypoint_.global_y&&hypot(last_car_position_.position_x-car_position_.position_x,last_car_position_.position_y-car_position_.position_y)<0.07&&abs(last_lookahead_waypoint_.local_yaw-lookahead_waypoint_.local_yaw)<0.01)
 			{	
 				follow_count_++;
-				ROS_WARN("小车可能卡住了, follow_count_ = %d", follow_count_);
+				//ROS_WARN("小车可能卡住了, follow_count_ = %d", follow_count_);
 				if(follow_count_>300)
 				{
+					uint DeckAtTop = 60;
+					waitDeckAtTop(loop_rate); // 先升到最高再脱困
+					//ROS_WARN("上升完成，开始脱困1");
+					while(DeckAtTop--)
+					{
+						twist_cmd.linear = 0.0;
+						twist_cmd.angular = 0.0;
+						publishCommand(twist_cmd);
+						loop_rate.sleep();
+					}
 					uint forward_count = 10 + forward_count_plus;
+					//ROS_WARN("上升完成，开始脱困");
 					while (forward_count--)
 					{
-						ROS_WARN("小车卡住了，尝试前进,forward_count = %d", forward_count);
+						//ROS_WARN("小车卡住了，尝试前进,forward_count = %d", forward_count);
 						twist_cmd.linear = 1.0;
 						twist_cmd.angular = 0.0;
 						publishCommand(twist_cmd);
 						loop_rate.sleep();
 					}
 
+					escape_flag_.store(false); // 脱困动作结束，恢复原高度
 					forward_count_plus = (forward_count_plus < 10)? forward_count_plus + 5 : 10;
 					follow_count_=0;
 					break;
@@ -558,7 +650,7 @@ void PurePursuit::state_machine_run()
 			break;
 		case RunStateValue::Turn:
 			turn_count_++;
-			ROS_INFO("turn_count_ = %d", turn_count_);
+			//ROS_INFO("turn_count_ = %d", turn_count_);
 			// 如果小车与预瞄点角度差小于5度，则小车转弯完成，切换为跟线状态
 			if (fabs(lookahead_waypoint_.local_yaw) < M_PI_4 / 9)
 			{
@@ -566,8 +658,8 @@ void PurePursuit::state_machine_run()
 				{
 					std::lock_guard<std::mutex> lock(turn_completed_mutex_);
 					turn_completed_points_.push_back(lookahead_waypoint_);
-					ROS_INFO("转弯完成, x = %f, y = %f, yaw = %f, gear = %d", 
-						lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear);
+					//ROS_INFO("转弯完成, x = %f, y = %f, yaw = %f, gear = %d", 
+						// lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear);
 					// 只保留四个
 					if (turn_completed_points_.size() > 3)
 						turn_completed_points_.pop_front();
@@ -583,7 +675,16 @@ void PurePursuit::state_machine_run()
 			{
 				// 进入脱困模式
 				turn_count_ = 0;
+				waitDeckAtTop(loop_rate); // 先升到最高再脱困
 				// 后退脱困
+				uint DeckAtTop = 60;
+				while(DeckAtTop--)
+				{
+					twist_cmd.linear = 0.0;
+					twist_cmd.angular = 0.0;
+					publishCommand(twist_cmd);
+					loop_rate.sleep();
+				}
 				uint back_count = 8 + back_count_plus;
 				while (back_count--)
 				{
@@ -592,6 +693,7 @@ void PurePursuit::state_machine_run()
 					publishCommand(twist_cmd);
 					loop_rate.sleep();
 				}
+				escape_flag_.store(false); // 脱困动作结束，恢复原高度
 				back_count_plus = (back_count_plus < 17)? back_count_plus + 5:17;
 			}
 			// 旋转
@@ -623,7 +725,7 @@ void PurePursuit::state_machine_run()
 			msg.data = true;
 			pub_should_drop_waypoint_.publish(msg);
 			should_drop_waypoint_published_ = true;
-			ROS_INFO("等待新路径超过5秒，发布 /should_drop_waypoint: true");
+			//ROS_INFO("等待新路径超过5秒，发布 /should_drop_waypoint: true");
 		}
 		loop_rate.sleep();
 	}
