@@ -569,7 +569,7 @@ void PurePursuit::state_machine_run()
 					ROS_INFO("转弯完成, x = %f, y = %f, yaw = %f, gear = %d", 
 						lookahead_waypoint_.global_x, lookahead_waypoint_.global_y, lookahead_waypoint_.global_yaw, lookahead_waypoint_.gear);
 					// 只保留四个
-					if (turn_completed_points_.size() > 3)
+					if (turn_completed_points_.size() > 1)
 						turn_completed_points_.pop_front();
 				}
 				twist_cmd.linear = 0.0;
