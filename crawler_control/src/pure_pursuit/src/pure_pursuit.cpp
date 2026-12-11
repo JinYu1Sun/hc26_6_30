@@ -161,7 +161,7 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 		std::lock_guard<std::mutex> lock1(avoid_state_mutex_);
 		std::lock_guard<std::mutex> lock5(outboundary_mutex_);
 		std::lock_guard<std::mutex> lock2(local_path_mutex_);
-		std::lock_guard<std::mutex> lock3(mover_mutex_);
+		// std::lock_guard<std::mutex> lock3(mover_mutex_);
 		std::lock_guard<std::mutex> lock4(turn_completed_mutex_);
 		low_speed_flag_.store(false);
 		stop_car_.store(false);
