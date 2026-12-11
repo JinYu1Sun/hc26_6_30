@@ -210,30 +210,30 @@ PROFILES = {
     # 3. 正弦扫频：同一幅值，不同频率
     # =====================================================================
     "sine_forward_slow": {
-        "mode": "dynamic_forward",
+        "mode": "sine_forward",
         "drive": _sine(1500, -100, B=0.5),
     },
     "sine_forward_medium": {
-        "mode": "dynamic_forward",
+        "mode": "sine_forward",
         "drive": _sine(1500, -100, B=1.0),
     },
     "sine_forward_fast": {
-        "mode": "dynamic_forward",
+        "mode": "sine_forward",
         "drive": _sine(1500, -100, B=2.0),
     },
 
     "sine_turn_slow": {
-        "mode": "dynamic_turn",
+        "mode": "sine_turn",
         "drive": _const(1500, 0),
         "turn": _sine(1500, 100, B=0.5),
     },
     "sine_turn_medium": {
-        "mode": "dynamic_turn",
+        "mode": "sine_turn",
         "drive": _const(1500, 0),
         "turn": _sine(1500, 100, B=1.0),
     },
     "sine_turn_fast": {
-        "mode": "dynamic_turn",
+        "mode": "sine_turn",
         "drive": _const(1500, 0),
         "turn": _sine(1500, 100, B=2.0),
     },
@@ -243,8 +243,8 @@ PROFILES = {
     # =====================================================================
     "coupling_small": {
         "mode": "coupling",
-        "drive": _multisine_drive(1500, A2=100, A4=50, T0=60),
-        "turn": _multisine_turn(1500, A1=150, A3=50, A5=50, T0=60),
+        "drive": _multisine_drive(1500, A2=300, A4=200, T0=30),
+        "turn": _multisine_turn(1500, A1=250, A3=150, A5=100, T0=30),
     },
     "coupling_medium": {
         "mode": "coupling",
@@ -266,29 +266,29 @@ PROFILES = {
     # 5. 基线/稳态参考：常值指令
     # =====================================================================
     "baseline_zero": {
-        "mode": "static_forward",
+        "mode": "baseline",
         "drive": _const(1500, 0),
         "turn": _const(1500, 0),
     },
     "const_forward_low": {
-        "mode": "static_forward",
+        "mode": "baseline",
         "drive": _const(1500, -100),
     },
     "const_forward_mid": {
-        "mode": "static_forward",
+        "mode": "baseline",
         "drive": _const(1500, -200),
     },
     "const_forward_high": {
-        "mode": "static_forward",
+        "mode": "baseline",
         "drive": _const(1500, -300),
     },
     "const_turn_left": {
-        "mode": "static_turn",
+        "mode": "baseline",
         "drive": _const(1500, 0),
         "turn": _const(1500, -150),
     },
     "const_turn_right": {
-        "mode": "static_turn",
+        "mode": "baseline",
         "drive": _const(1500, 0),
         "turn": _const(1500, 150),
     },

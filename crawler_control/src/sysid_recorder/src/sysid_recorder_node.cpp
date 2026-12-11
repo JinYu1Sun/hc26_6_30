@@ -46,13 +46,14 @@ struct WaveformConfig
   double A = 0.0, B = 1.0, T = 0.0, offset = 0.0;
   double Tr = 2.0, Th = 2.0, Tz = 2.0;   // dwell 专用：过渡/极值保持/零位保持（秒）
   // multisine 专用
-  double T0 = 60.0;              // 周期（秒）
+  double T0 = 30.0;              // 周期（秒）
   double fc = 50.0;              // 零阶保持频率 Hz：时间先量化到 1/fc 网格再算波形
-  double pZero = 0.10;           // 过零保持比例：每半周期约 pZero 比例时间贴零（建议<=0.10）
-  double pPeak = 0.12;           // 极值保持比例：每半周期约 pPeak 比例时间贴平在峰值
+  double pZero = 0.05;           // 过零保持比例：每半周期约 pZero 比例时间贴零（建议<=0.10）
+  double pPeak = 0.06;           // 极值保持比例：每半周期约 pPeak 比例时间贴平在峰值
   double A1 = 0.0, A3 = 0.0, A5 = 0.0;   // 奇次谐波幅值（转向通道用，相位恒 0）
   double A2 = 0.0, A4 = 0.0;             // 偶次谐波幅值（前进通道用）
   double P2 = 4.8860, P4 = 4.5729;       // 偶次谐波相位 rad（离线寻优结果，使轨迹近似闭合）
+  
   // stair 专用：阶梯序列幅值、每档保持时间、档间回 offset 时间
   std::vector<double> amplitudes;
   double step_time = 5.0;        // 每档保持时间（秒）
@@ -342,13 +343,17 @@ public:
   ~SysidRecorder() { logger_.close(); }   // 退出前确保数据落盘
 
 private:
-  // 三种测试各存一个文件夹；返回空串表示不认识的模式（即 stop）
+  // 各类测试各存一个文件夹；返回空串表示不认识的模式（即 stop）
   static std::string modeToDir(const std::string& mode)
   {
     if (mode == "static_forward" || mode == "static_turn")
       return "static_calibration";
     if (mode == "dynamic_forward" || mode == "dynamic_turn")
       return "dynamic_identification";
+    if (mode == "sine_forward" || mode == "sine_turn")
+      return "sine_sweep";
+    if (mode == "baseline")
+      return "baseline";
     if (mode == "coupling")
       return "coupling_identification";
     return "";
@@ -416,9 +421,14 @@ private:
     cmd.turn_value        = (int16_t)std::lround(turn);
     pub_cmd_.publish(cmd);
 
-    // 记录条件：在试验中 且 收到过 GPS 和融合定位；同一行里指令与响应成对出现
-    if (mode_ != "stop" && have_gps_ && have_position_)
+    // 记录条件：在试验中 且 至少收到过一种传感器数据；
+    // 缺哪个话题对应列留空，有几个话题就记几个话题的数据
+    if (mode_ != "stop" && (have_gps_ || have_position_)) {
       logger_.log(buildRow(t_run, cmd.drive_value, cmd.turn_value));
+      if (!have_gps_ || !have_position_)
+        ROS_WARN_THROTTLE(2.0, "部分话题无数据，缺失列已留空 (gps=%d, position=%d)",
+                          (int)have_gps_, (int)have_position_);
+    }
   }
 
   static double clamp(double v, double lim)
@@ -426,27 +436,38 @@ private:
     return std::max(-lim, std::min(lim, v));
   }
 
+  // 按话题可用性拼一行：哪个话题没收到，对应列留空（逗号占位），
+  // 保证 CSV 列数与表头一致
   std::string buildRow(double t_run, int drive, int turn)
   {
-    double vn = gps_.northVelocity / 100.0;          // cm/s -> m/s
-    double ve = gps_.eastVelocity  / 100.0;
-    double az = gps_.azimuth * 0.01 * M_PI / 180.0;  // 0.01度 -> 弧度（东为零逆时针）
-    // 速度投影到车头方向：有符号的前进速度（倒车为负）
-    double v_fwd  = ve * std::cos(az) + vn * std::sin(az);
-    double v_norm = std::hypot(vn, ve);              // 速度大小
-
     std::ostringstream os;
     os.precision(6);
     os << std::fixed
        << ros::Time::now().toSec() << ',' << t_run << ',' << run_id_ << ','
        << mode_ << ','
-       << drive << ',' << turn << ','
-       << v_fwd << ',' << v_norm << ','
-       << gps_.rot_z << ','                          // 横摆角速度 deg/s
-       << gps_.azimuth * 0.01 << ','                 // 航向角 deg
-       << position_.position_x << ',' << position_.position_y << ',' << position_.position_z << ','
-       << position_.roll << ',' << position_.pitch << ',' << position_.yaw << ','
-       << position_.position_state;
+       << drive << ',' << turn;
+
+    if (have_gps_) {                                   // GPS 块：4 列
+      double vn = gps_.northVelocity / 100.0;          // cm/s -> m/s
+      double ve = gps_.eastVelocity  / 100.0;
+      double az = gps_.azimuth * 0.01 * M_PI / 180.0;  // 0.01度 -> 弧度（东为零逆时针）
+      // 速度投影到车头方向：有符号的前进速度（倒车为负）
+      double v_fwd  = ve * std::cos(az) + vn * std::sin(az);
+      double v_norm = std::hypot(vn, ve);              // 速度大小
+      os << ',' << v_fwd << ',' << v_norm << ','
+         << gps_.rot_z << ','                          // 横摆角速度 deg/s
+         << gps_.azimuth * 0.01;                       // 航向角 deg
+    } else {
+      os << ",,,,";                                    // 4 个空列占位
+    }
+
+    if (have_position_) {                              // 融合定位块：7 列
+      os << ',' << position_.position_x << ',' << position_.position_y << ',' << position_.position_z << ','
+         << position_.roll << ',' << position_.pitch << ',' << position_.yaw << ','
+         << position_.position_state;
+    } else {
+      os << ",,,,,,,";                                 // 7 个空列占位
+    }
     return os.str();
   }
 

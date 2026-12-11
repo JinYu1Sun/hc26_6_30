@@ -161,7 +161,7 @@ void PurePursuit::signalCallback(const std_msgs::StringConstPtr &msg_signal)
 		std::lock_guard<std::mutex> lock1(avoid_state_mutex_);
 		std::lock_guard<std::mutex> lock5(outboundary_mutex_);
 		std::lock_guard<std::mutex> lock2(local_path_mutex_);
-		std::lock_guard<std::mutex> lock3(mover_mutex_);
+		// mover_mutex_ 在函数入口已持有，不可重复加锁（std::mutex 不可重入，会死锁）
 		std::lock_guard<std::mutex> lock4(turn_completed_mutex_);
 		low_speed_flag_.store(false);
 		stop_car_.store(false);

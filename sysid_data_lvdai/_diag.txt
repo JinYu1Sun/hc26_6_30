@@ -1,0 +1,5 @@
+===== 被剔除台阶诊断 =====
+直行: nnz(~keepF)=0 / 85
+cmd | vMean | res | |w drift| (直行)
+转弯: nnz(~keepT)=0 / 47
+cmd | wMean | res | |v drift| (转弯)
