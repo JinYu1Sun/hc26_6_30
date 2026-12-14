@@ -1,1 +1,0 @@
-set(ORDERED_PATHS "/home/nvidia/libo/serial_ws/devel/lib;/opt/ros/noetic/lib")

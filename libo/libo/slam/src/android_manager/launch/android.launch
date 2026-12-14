@@ -1,6 +1,0 @@
-<launch>
-    <param name="use_sim_time" value="false" />
-    <node name="Android_manager" pkg="android_manager" type="android_manager_node" output="screen">
-        <param name="android_topic"    type="string"   value="/signal" />
-    </node>
-</launch>
